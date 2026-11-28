@@ -13,6 +13,47 @@ import { runAgent } from "@/lib/agent/run-agent";
 import { loadConversationHistory } from "@/lib/agent/message-history";
 import { logger } from "@/lib/logger";
 import type { Json } from "@/lib/database.types";
+import { downloadWhatsAppMedia } from "@/lib/whatsapp/download-media";
+import { transcribeAudio } from "@/lib/transcription/transcribe-audio";
+
+const AUDIO_NOT_TRANSCRIBED =
+  "[El cliente envió una nota de voz que no se pudo transcribir. Pídele amablemente que te lo escriba.]";
+
+/**
+ * Descarga la nota de voz de Meta y la transcribe. Nunca lanza: si algo
+ * falla devuelve un aviso para que el agente pida al paciente que escriba.
+ */
+async function transcribeInboundAudio({
+  mediaId,
+  accessToken,
+  organizationId,
+  waMessageId,
+}: {
+  mediaId: string;
+  accessToken: string;
+  organizationId: string;
+  waMessageId: string;
+}): Promise<string> {
+  try {
+    const media = await downloadWhatsAppMedia({ mediaId, accessToken });
+    const text = media ? await transcribeAudio(media) : null;
+    logger.info({
+      event: text ? "whatsapp_audio_transcribed" : "whatsapp_audio_transcription_failed",
+      organization_id: organizationId,
+      wa_message_id: waMessageId,
+      downloaded: Boolean(media),
+      has_openai_key: Boolean(process.env.OPENAI_API_KEY),
+    });
+    return text ? `🎤 (nota de voz) ${text}` : AUDIO_NOT_TRANSCRIBED;
+  } catch {
+    logger.warn({
+      event: "whatsapp_audio_transcription_error",
+      organization_id: organizationId,
+      wa_message_id: waMessageId,
+    });
+    return AUDIO_NOT_TRANSCRIBED;
+  }
+}
 
 // El HMAC de X-Hub-Signature-256 necesita el modulo nativo `crypto` de
 // Node (no disponible en el runtime Edge), y el procesamiento en `after()`
@@ -165,11 +206,23 @@ async function handleMetaWebhook(request: NextRequest): Promise<NextResponse> {
           contactId,
         });
 
+        // Notas de voz: se transcriben a texto para que el agente las entienda
+        // como si el paciente lo hubiera escrito (y se vea en el panel).
+        let inboundContent = message.text;
+        if (message.audioMediaId) {
+          inboundContent = await transcribeInboundAudio({
+            mediaId: message.audioMediaId,
+            accessToken,
+            organizationId: resolved.organizationId,
+            waMessageId: message.waMessageId,
+          });
+        }
+
         const { alreadyProcessed } = await insertInboundMessage(admin, {
           conversationId: conversation.id,
           organizationId: resolved.organizationId,
           waMessageId: message.waMessageId,
-          content: message.text,
+          content: inboundContent,
           raw: message as unknown as Json,
         });
 

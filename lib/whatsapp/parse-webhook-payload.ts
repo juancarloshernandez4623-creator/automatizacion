@@ -34,7 +34,10 @@ const webhookMessageSchema = z.object({
       list_reply: z.object({ title: z.string().optional() }).optional(),
     })
     .optional(),
-  // Otros tipos (image, audio, button, interactive, location, ...) llegan
+  // Nota de voz o archivo de audio: solo trae el id del archivo; el webhook
+  // lo descarga y lo transcribe (ver lib/transcription/transcribe-audio.ts).
+  audio: z.object({ id: z.string(), mime_type: z.string().optional() }).optional(),
+  // Otros tipos (image, button, interactive, location, ...) llegan
   // con sus propias claves; no las tipamos todas, `extractMessageText`
   // aplica un fallback generico.
 });
@@ -84,6 +87,8 @@ export type ParsedWebhookMessage = {
   type: string;
   /** false para tipos como "reaction": se guardan, pero nunca invocan al agente. */
   needsAgentReply: boolean;
+  /** Solo en mensajes de audio: id del archivo en Meta, para descargarlo y transcribirlo. */
+  audioMediaId?: string;
 };
 
 export type ParsedWebhookEvent = {
@@ -160,6 +165,7 @@ export function parseWhatsAppWebhookPayload(json: unknown): ParsedWebhookEvent |
       text: extractMessageText(message),
       type: message.type,
       needsAgentReply: !AGENT_SKIP_TYPES.has(message.type),
+      ...(message.type === "audio" && message.audio ? { audioMediaId: message.audio.id } : {}),
     })),
   };
 }
