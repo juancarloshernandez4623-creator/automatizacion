@@ -7,6 +7,7 @@ import { DEFAULT_PRESCRIBED_TREATMENT_MINUTES } from "./tools/resolve-service";
 import { buildSystemPrompt, type ContactAppointment } from "./build-system-prompt";
 import { loadConversationHistory } from "./message-history";
 import { buildAgentTools } from "./tools";
+import { toWhatsAppFormatting } from "@/lib/whatsapp/format-text";
 import {
   DEFAULT_BUSINESS_HOURS,
   DEFAULT_BUSINESS_INFO,
@@ -216,7 +217,7 @@ export async function runAgent({
 
   const replyText = handoffState.triggered
     ? agentConfig.handoff_message
-    : result.text || "Disculpa, ¿me lo puedes repetir de otra forma?";
+    : toWhatsAppFormatting(result.text) || "Disculpa, ¿me lo puedes repetir de otra forma?";
 
   return { replyText, handoffTriggered: handoffState.triggered };
 }
